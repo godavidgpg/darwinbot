@@ -1,7 +1,11 @@
 name: darwinbot backtest
 
 # Rolling-window backtests on GitHub's machines, so a laptop can sleep.
+# Each run resumes from the previous run's databases, so a run stopped by the Gemini
+# free-tier daily quota continues the next day; finished windows cost no calls.
 on:
+  schedule:
+    - cron: "10 7 * * *"      # just after the Gemini free-tier daily reset (midnight Pacific)
   workflow_dispatch:
     inputs:
       windows:
@@ -11,6 +15,14 @@ on:
         description: "random-hypothesis control (no LLM calls)"
         type: boolean
         default: false
+
+concurrency:
+  group: darwinbot-backtest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read               # to download the previous run's databases
 
 jobs:
   windows:
@@ -27,12 +39,23 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Resume from the previous run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backtest.yml --status completed \
+                 --limit 1 --json databaseId -q '.[0].databaseId')
+          if [ -n "$prev" ] && gh run download "$prev" --repo "$GITHUB_REPOSITORY" -n backtest-${{ matrix.config }} -D .; then
+            echo "resumed from run $prev: $(ls data/win_*.db 2>/dev/null | wc -l) window databases"
+          else
+            echo "starting fresh"
+          fi
       - name: Run windows
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python -m darwinbot --config backtests/${{ matrix.config }}.yaml windows \
-            --windows ${{ inputs.windows }} --parallel 4 --tag ${{ matrix.config }} \
+            --windows ${{ inputs.windows || '8' }} --parallel 4 --tag ${{ matrix.config }} \
             ${{ inputs.fake && '--fake' || '' }} | grep -vE '^\[|^running|^market|^allocation|^  ' | tee summary.txt
       - name: Dashboards (one HTML per window, opens without a server)
         if: always()
