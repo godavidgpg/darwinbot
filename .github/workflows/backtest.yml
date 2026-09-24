@@ -34,12 +34,19 @@ jobs:
           python -m darwinbot --config backtests/${{ matrix.config }}.yaml windows \
             --windows ${{ inputs.windows }} --parallel 4 --tag ${{ matrix.config }} \
             ${{ inputs.fake && '--fake' || '' }} | grep -vE '^\[|^running|^market|^allocation|^  ' | tee summary.txt
+      - name: Dashboards (one HTML per window, opens without a server)
+        if: always()
+        run: |
+          for db in data/win_*.db; do
+            python -m darwinbot --config backtests/${{ matrix.config }}.yaml snapshot --db "$db" --out "${db%.db}.html" || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: backtest-${{ matrix.config }}
           path: |
             summary.txt
+            data/win_*.html
             data/windows_*.json
             data/win_*.db
           retention-days: 30
