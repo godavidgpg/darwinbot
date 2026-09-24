@@ -1,0 +1,45 @@
+name: darwinbot backtest
+
+# Rolling-window backtests on GitHub's machines, so a laptop can sleep.
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "number of 1-year windows"
+        default: "8"
+      fake:
+        description: "random-hypothesis control (no LLM calls)"
+        type: boolean
+        default: false
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [survival, survival_aggressive]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run windows
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m darwinbot --config backtests/${{ matrix.config }}.yaml windows \
+            --windows ${{ inputs.windows }} --parallel 4 --tag ${{ matrix.config }} \
+            ${{ inputs.fake && '--fake' || '' }} | grep -vE '^\[|^running|^market|^allocation|^  ' | tee summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backtest-${{ matrix.config }}
+          path: |
+            summary.txt
+            data/windows_*.json
+            data/win_*.db
+          retention-days: 30
