@@ -198,11 +198,11 @@ function renderTop(s) {
 
 function benchCard(b) {
   if (!b) return "";
-  const spy = b.benchmarks["SPY buy & hold"], ew = b.benchmarks["equal-weight universe"];
+  const spy = b.benchmarks[`${b.hold} buy & hold`], ew = b.benchmarks["equal-weight universe"];
   const beat = spy == null ? null : b.system_return - spy;
   return `<div class="card kpi"><div class="label">같은 기간 단순 보유와 비교 (API 비용 차감 후)</div>
     <div class="value"><span class="${cls(b.system_return)}">${pct(b.system_return)}</span>
-      <span style="font-size:14px;color:var(--muted)">vs SPY ${pct(spy)}</span></div>
+      <span style="font-size:14px;color:var(--muted)">vs ${esc((b.hold || "").replace("-USD", ""))} ${pct(spy)}</span></div>
     <div class="sub">${beat == null ? "" : `<span class="${cls(beat)}">${beat >= 0 ? "초과" : "미달"} ${pct(Math.abs(beat)).replace("+", "")}p</span> · `}균등보유 ${pct(ew)} · 최대낙폭 ${pct(b.system_max_dd)} · ${b.bars}일</div></div>`;
 }
 

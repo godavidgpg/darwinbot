@@ -44,7 +44,9 @@ class Config:
     death_equity_fraction: float = 0.5      # die when equity < this fraction of the starting wallet
     revise_drawdown: float = 0.08           # rethink when equity falls this much since the last review
     stale_days: int = 15                    # rethink when the current idea has not held a position this long
-    selection_every: int = 21               # every N bars: best performer breeds from the treasury, worst is culled
+    selection_every: int = 21               # every N bars: profitable agents split, the worst loser may be culled
+    profit_split_at: float = 0.2            # split the excess into two enhanced children once up this much
+    hypothesis_source: str = "llm"          # llm = ask the model for ideas; seeds = free random seed rules
     manager_enabled: bool = True            # portfolio manager: niches, anti-crowding, concentration cap
     max_strategy_corr: float = 0.8          # reject a strategy this correlated with another agent's
     overlap_penalty: float = 1.0            # candidate score = OOS Sharpe - penalty * max(0, correlation)
@@ -90,6 +92,8 @@ class Config:
             errs.append("candidates_per_thought must be within [1, 8]")
         if not 0 < self.max_strategy_corr <= 1 or not 0 < self.max_symbol_share <= 1 or self.overlap_penalty < 0:
             errs.append("max_strategy_corr and max_symbol_share must be in (0, 1]; overlap_penalty >= 0")
+        if self.hypothesis_source not in ("llm", "seeds"):
+            errs.append("hypothesis_source must be llm or seeds")
         if not 0 <= self.idle_cash_tax_annual <= 1 or not 0 <= self.death_equity_fraction < 1:
             errs.append("idle_cash_tax_annual must be in [0, 1] and death_equity_fraction in [0, 1)")
         if self.mode not in ("replay", "live-paper"):

@@ -336,22 +336,26 @@ class TestEvolution(Base):
         self.assertAlmostEqual(ctx.ledger.balance_usd(TREASURY), before + 4.0, places=6)
         ctx.ledger.assert_ok()
 
-    def test_selection_respects_population_depth_and_child_limits(self):
-        cfg = replace(self.cfg, max_population=3, max_depth=1).validate()
-        ctx = self.ctx(cfg)
-        t = cfg.selection_every * 13
-        prices = ctx.market.prices_at(t)
-        g = G.random_genome(cfg, ctx.rng)
-        a = evolution.spawn(ctx, g, None, 0, 10.0, TREASURY, t, "test")
-        b = evolution.spawn(ctx, g, None, 0, 10.0, TREASURY, t, "test")
-        ctx.ledger.transfer(TREASURY, a.account, 5.0, "gain")
-        agents, kids = evolution.select(ctx, [evolution.load(ctx, a.id), evolution.load(ctx, b.id)], t, prices)
-        self.assertEqual([k.parent_id for k in kids], [a.id])
-        agents += kids
-        ctx.ledger.transfer(TREASURY, kids[0].account, 20.0, "gain")    # child is now best, but at max depth
-        _, more = evolution.select(ctx, [evolution.load(ctx, x.id) for x in agents], t, prices)
-        self.assertEqual(more, [])
-        ctx.ledger.assert_ok()
+    def test_seed_rules_are_valid_and_free(self):
+        from darwinbot import seeds
+        rng = random.Random(3)
+        uni = ["BTC-USD", "ETH-USD"]
+        close = 100 * np.exp(np.cumsum(np.random.default_rng(5).normal(0.0005, 0.03, 700)))
+        for profile in seeds.TEMPLATES:
+            for _ in range(5):
+                for c in seeds.sample(rng, uni, 4, profile):
+                    for v in (c, seeds.jitter(c, rng), seeds.aggressive(c, close, 0.0015),
+                              seeds.defensive(c, close, 0.0015)):
+                        S.parse(v, uni)
+        base = seeds.sample(rng, uni, 1, "balanced")[0]
+        agg, dfn = seeds.aggressive(base, close, 0.0015), seeds.defensive(base, close, 0.0015)
+        self.assertGreater(agg["position_pct"], dfn["position_pct"])
+        self.assertLess(dfn["stop_loss_pct"], base["stop_loss_pct"])
+        self.assertIn("aggressive:", agg["hypothesis"])                    # the diagnosis is recorded
+        self.assertIn("defensive:", dfn["hypothesis"])
+        self.assertGreater(len(dfn["entry_conditions"]) + len(dfn["exit_conditions"]),
+                           len(base["entry_conditions"]) + len(base["exit_conditions"]))
+        self.assertEqual([seeds.profile_of(r) for r in seeds.RISK_LEVELS], ["aggressive", "balanced", "defensive"])
 
 
 class TestThinkingEfficiency(Base):
@@ -449,19 +453,43 @@ class TestSurvivalMode(TestThinkingEfficiency):
         ctx.ledger.transfer(a.account, TREASURY, 6.0, "loss")      # 9 < 10: dies
         self.assertEqual(evolution.deaths(ctx, [a], self.cfg.warmup_bars, prices), [])
 
-    def test_monthly_selection_culls_loser_and_rewards_winner(self):
+    def test_seed_mode_thinks_without_llm(self):
+        self.cfg = replace(self.cfg, hypothesis_source="seeds").validate()
         ctx, a = self.ctx_with({"candidates": []})
-        t = 21 * 15            # a selection day inside the 381-bar synthetic history
+        t = self.cfg.warmup_bars + 50
+        a.think(t, ctx.market.prices_at(t))
+        self.assertEqual(ctx.gateway._client.calls, 0)
+        self.assertGreater(len(ctx.ledger.q("SELECT id FROM hypotheses")), 0)
+
+    def test_profit_splits_into_two_enhanced_children(self):
+        ctx, a = self.ctx_with({"candidates": []})
+        t = self.cfg.selection_every * 15
         prices = ctx.market.prices_at(t)
-        loser =evolution.spawn(ctx, a.genome, None, 0, 20.0, TREASURY, t, "t")
+        a.pick(a._parse([self.cand("SPY", 45.0)], "d"), t, prices, "d", crowding=False)
+        a.save()
+        ctx.ledger.transfer(TREASURY, a.account, 10.0, "gain")           # 20 -> 30: +50%
+        total = evolution.load(ctx, a.id).equity(prices)
+        agents, kids = evolution.select(ctx, [evolution.load(ctx, a.id)], t, prices)
+        self.assertEqual(len(kids), 2)
+        self.assertEqual({k.parent_id for k in kids}, {a.id})
+        self.assertEqual(ctx.gateway._client.calls, 0)                    # rule-based: no LLM
+        self.assertEqual(sorted(round(k.genome.risk_appetite - a.genome.risk_appetite, 2) for k in kids), [-0.1, 0.1])
+        spent = usd(ctx.ledger.q("SELECT COALESCE(SUM(actual),0) s FROM api_calls")[0]["s"])
+        parent = evolution.load(ctx, a.id)
+        self.assertAlmostEqual(parent.equity(prices), 20.0, delta=0.05)  # back to its start money
+        self.assertAlmostEqual(kids[0].equity(prices), kids[1].equity(prices), places=4)
+        self.assertAlmostEqual(parent.equity(prices) + sum(k.equity(prices) for k in kids) + spent, total, delta=0.01)
+        ctx.ledger.assert_ok()
+
+    def test_worst_loser_is_culled_when_population_is_full(self):
+        ctx, a = self.ctx_with({"candidates": []})
+        self.cfg = ctx.cfg = replace(self.cfg, max_population=3).validate()
+        t = self.cfg.selection_every * 15
+        prices = ctx.market.prices_at(t)
+        loser = evolution.spawn(ctx, a.genome, None, 0, 20.0, TREASURY, t, "t")
         ctx.ledger.transfer(loser.account, TREASURY, 4.0, "loss")
-        ctx.ledger.transfer(TREASURY, a.account, 5.0, "gain")
-        cfg = replace(self.cfg, max_population=2).validate()
-        ctx.cfg = cfg
-        agents, born = evolution.select(ctx, [evolution.load(ctx, a.id), evolution.load(ctx, loser.id)], t, prices)
+        agents, _ = evolution.select(ctx, [evolution.load(ctx, a.id), evolution.load(ctx, loser.id)], t, prices)
         self.assertEqual([x.id for x in agents], [a.id])
-        self.assertEqual(len(born), 1)
-        self.assertEqual(born[0].parent_id, a.id)
         ctx.ledger.assert_ok()
 
 

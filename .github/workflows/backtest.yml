@@ -31,7 +31,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [survival, survival_aggressive]
+        include:
+          - {config: survival, length: 250, stride: 125}
+          - {config: survival_aggressive, length: 250, stride: 125}
+          - {config: crypto, length: 365, stride: 180}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,7 +58,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python -m darwinbot --config backtests/${{ matrix.config }}.yaml windows \
-            --windows ${{ inputs.windows || '8' }} --parallel 4 --tag ${{ matrix.config }} \
+            --windows ${{ inputs.windows || '8' }} --length ${{ matrix.length }} --stride ${{ matrix.stride }} --parallel 4 --tag ${{ matrix.config }} \
             ${{ inputs.fake && '--fake' || '' }} | grep -vE '^\[|^running|^market|^allocation|^  ' | tee summary.txt
       - name: Dashboards (one HTML per window, opens without a server)
         if: always()

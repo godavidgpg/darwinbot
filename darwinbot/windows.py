@@ -57,7 +57,7 @@ def _result(cfg: Config, start: str, end: str) -> dict:
         return {"start": start, "end": end, "complete": False}
     return {"start": start, "end": end, "complete": done, "budget": budget,
             "return": b["system_return"], "pnl_usd": b["system_return"] * budget, "max_dd": b["system_max_dd"],
-            "spy": b["benchmarks"].get("SPY buy & hold"), "api_cost": b["api_cost_pct"] * budget,
+            "hold": b["hold"], "spy": b["benchmarks"].get(f"{b['hold']} buy & hold"), "api_cost": b["api_cost_pct"] * budget,
             "deaths": deaths, "births": births, "adopted": adopted["a"], "hypotheses": adopted["n"]}
 
 
@@ -81,7 +81,8 @@ def run_windows(cfg: Config, tag: str, n: int, length: int, stride: int, fake: b
 def summarize(results: list[dict], label: str) -> str:
     done = [r for r in results if r.get("complete")]
     lines = [f"== {label}: {len(done)}/{len(results)} windows complete =="]
-    lines.append(f"{'window':<25} {'return':>8} {'P&L $':>8} {'maxDD':>7} {'SPY':>8} {'API $':>6} "
+    hold = next((r["hold"] for r in results if r.get("hold")), "hold")
+    lines.append(f"{'window':<25} {'return':>8} {'P&L $':>8} {'maxDD':>7} {hold[:8]:>8} {'API $':>6} "
                  f"{'adopted':>8} {'died':>4} {'born':>4}")
     for r in results:
         if "return" not in r:
@@ -102,7 +103,7 @@ def summarize(results: list[dict], label: str) -> str:
             f"average loss when losing {statistics.mean(r['pnl_usd'] for r in losses):+.2f} USD" if losses
             else "average loss when losing  n/a (no losing window)",
             f"worst intra-window drawdown {min(r['max_dd'] for r in done):.2%}",
-            f"beat SPY in              {sum(1 for r in done if r['spy'] is not None and r['return'] > r['spy'])}"
+            f"beat {hold} hold in {sum(1 for r in done if r['spy'] is not None and r['return'] > r['spy'])}"
             f"/{len(done)} windows",
         ]
     return "\n".join(lines)

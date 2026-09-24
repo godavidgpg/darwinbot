@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import random
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
-from . import allocator, evolution, manager, market as M, safety
+from . import allocator, evolution, manager, market as M, safety, seeds
 from .agent import Context
 from .broker import PaperBroker
 from .config import Config
@@ -71,7 +72,8 @@ def run(cfg: Config, fake: bool = False, max_steps: int | None = None) -> None:
         p = allocator.plan(cfg, ledger, gateway, rng)
         _log("allocation plan:\n" + p.table())
         chosen = []
-        for g in p.founders:
+        for i, g in enumerate(p.founders):
+            g = replace(g, risk_appetite=seeds.RISK_LEVELS[i % len(seeds.RISK_LEVELS)])  # even risk profiles
             if cfg.manager_enabled:
                 g = manager.assign_niche(ctx, g, [c.style for c in chosen])
             chosen.append(g)

@@ -65,13 +65,6 @@ GENOME_PROPS = {
 _GENOME = {"type": "object", "properties": GENOME_PROPS, "required": list(GENOME_PROPS),
            "additionalProperties": False}
 
-CHILD_SCHEMA = {
-    "type": "object",
-    "properties": {"design_rationale": {"type": "string"}, "child": _GENOME},
-    "required": ["design_rationale", "child"],
-    "additionalProperties": False,
-}
-
 ALLOCATOR_SCHEMA = {
     "type": "object",
     "properties": {
@@ -140,13 +133,6 @@ enters leaves you in taxed cash. Also choose next_review_in_steps for each candi
 
 Reply only with the JSON object required by the schema."""
 
-
-CHILD_SYSTEM = """You are the best-performing trading agent in your population, so the treasury funds a child of yours.
-Design the genome of ONE child agent that will receive that money and must survive on its own.
-You may keep what worked for you, fix what didn't, or deliberately diversify so your lineage does not
-share a single point of failure. Every field is clamped to hard limits by the system, so aim for good
-values rather than extreme ones. The doctrine (<= 400 chars) is the child's standing instruction to itself.
-Reply only with the JSON object required by the schema."""
 
 ALLOCATOR_SYSTEM = """You are the capital allocator of an evolutionary trading system.
 A fixed budget must be split into N founder agents. Every agent pays for its own LLM calls and trades

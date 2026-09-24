@@ -74,10 +74,12 @@ def benchmark_data(conn_q, budget_usd: float, api_spent_usd: float) -> dict | No
            "api_cost_pct": api_spent_usd / budget_usd, "benchmarks": {}}
     if syms:
         out["benchmarks"]["equal-weight universe"] = sum(p1[s] / p0[s] - 1 for s in syms) / len(syms)
-    if "SPY" in syms:
-        spy = [r["close"] for r in conn_q("SELECT close FROM prices WHERE symbol='SPY' ORDER BY step")]
-        out["benchmarks"]["SPY buy & hold"] = p1["SPY"] / p0["SPY"] - 1
-        out["spy_max_dd"] = _max_dd(spy)
+    hold = next((s for s in ("SPY", "BTC-USD") if s in syms), None)
+    out["hold"] = hold
+    if hold:
+        series = [r["close"] for r in conn_q("SELECT close FROM prices WHERE symbol=? ORDER BY step", (hold,))]
+        out["benchmarks"][f"{hold} buy & hold"] = p1[hold] / p0[hold] - 1
+        out["hold_max_dd"] = _max_dd(series)
     out["benchmarks"]["cash"] = 0.0
     return out
 
@@ -90,7 +92,7 @@ def benchmark(ledger: Ledger) -> str:
              f"  darwinbot (after API costs)   {b['system_return']:+.2%}   max drawdown {b['system_max_dd']:.2%}"
              f"   API cost = {b['api_cost_pct']:.2%} of budget"]
     for name, r in b["benchmarks"].items():
-        extra = f"   max drawdown {b['spy_max_dd']:.2%}" if name.startswith("SPY") else ""
+        extra = f"   max drawdown {b['hold_max_dd']:.2%}" if name == f"{b['hold']} buy & hold" else ""
         lines.append(f"  {name:<29} {r:+.2%}{extra}")
     lines.append("Beating these over a long, out-of-sample period is the bar; one lucky year proves nothing.")
     return "\n".join(lines)

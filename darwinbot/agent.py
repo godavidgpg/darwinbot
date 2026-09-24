@@ -6,7 +6,7 @@ import random
 import re
 from dataclasses import dataclass
 
-from . import backtest, genome as G, manager, pricing, prompts, strategy as S
+from . import backtest, genome as G, manager, pricing, prompts, seeds, strategy as S
 from .broker import PaperBroker
 from .config import Config
 from .ledger import InsufficientFunds, Ledger, SpendCapReached, agent_account, usd
@@ -183,11 +183,22 @@ class Agent:
         if self.think_countdown > 0:
             self.think_countdown -= 1
             return
-        if self.ctx.api_exhausted:
-            return
         label = self.ctx.market.dates[t]
+        if self.ctx.cfg.hypothesis_source == "seeds":
+            raw = seeds.sample(self.ctx.rng, self.genome.universe, self.ctx.cfg.candidates_per_thought,
+                               seeds.profile_of(self.genome.risk_appetite))
+        else:
+            raw = self._ask_llm(t, prices, label)
+            if raw is None:
+                return
+        if not self.pick(self._parse(raw, label), t, prices, label):
+            self._fail()
+
+    def _ask_llm(self, t: int, prices, label: str) -> list | None:
+        """Candidates from the LLM, or None (after recording why) when there are none."""
+        if self.ctx.api_exhausted:
+            return None
         g = self.genome
-        cfg = self.ctx.cfg
         system = prompts.AGENT_SYSTEM
         model, max_tokens = self._thinking_budget(prices)
         user = self._prompt(t, prices)
@@ -202,7 +213,7 @@ class Agent:
             if max_tokens < MIN_THOUGHT_TOKENS:
                 self.ctx.ledger.event("cannot_afford_thought", self.id, label, need=need, cash=cash)
                 self._fail()
-                return
+                return None
         try:
             out = self.ctx.gateway.call_json(payer=self.account, purpose="hypothesis", model=model,
                                              system=system, user=user,
@@ -211,25 +222,33 @@ class Agent:
         except InsufficientFunds:
             self.ctx.ledger.event("cannot_afford_thought", self.id, label, need=need)
             self._fail()
-            return
+            return None
         except SpendCapReached as e:
             self.ctx.cap_hit(e)
             self.ctx.ledger.event("api_cap_reached", self.id, label, detail=str(e))
-            return
+            return None
         raw = (out or {}).get("candidates") or []
         if not isinstance(raw, list) or not raw:
             self._record(label, {}, None, False, "no usable answer (refusal/truncation/invalid JSON)")
             self._fail()
-            return
+            return None
+        return raw
+
+    def _parse(self, raw: list, label: str) -> list[S.StrategySpec]:
         specs = []
         unalias = {v: k for k, v in (self.ctx.alias or {}).items()}
         for c in raw[: self.ctx.cfg.candidates_per_thought]:
             if isinstance(c, dict) and c.get("symbol") in unalias:
                 c = c | {"symbol": unalias[c["symbol"]]}
             try:
-                specs.append(S.parse(c, g.universe))
+                specs.append(S.parse(c, self.genome.universe))
             except S.InvalidStrategy as e:
                 self._record(label, c if isinstance(c, dict) else {}, None, False, f"invalid: {e}")
+        return specs
+
+    def pick(self, specs: list[S.StrategySpec], t: int, prices, label: str, crowding: bool = True) -> bool:
+        """Backtest-rank the candidates and trade the best usable one at once. Returns whether one was adopted."""
+        cfg, g = self.ctx.cfg, self.genome
         # Bonferroni: testing k ideas and keeping the best must not make luck easier to pass
         max_p = VALIDATED_MAX_PVALUE / max(1, len(specs))
         best = None
@@ -239,7 +258,7 @@ class Agent:
                                   max_pvalue=max_p, seed=self.ctx.rng.randrange(2**31))
             metrics = v.to_dict() | {"rule": spec.describe()}
             verdict, penalty, not_crowded = v.reason, 0.0, True
-            if cfg.manager_enabled:
+            if crowding and cfg.manager_enabled:
                 corr, who = manager.max_overlap(self.ctx, self.id, spec, t, g.lookback_bars)
                 metrics["max_corr_with_others"] = round(corr, 3)
                 if corr > cfg.max_strategy_corr:
@@ -261,8 +280,7 @@ class Agent:
             if eligible and (best is None or score > best[1]):
                 best = (spec, score, hyp_id, size)
         if best is None:
-            self._fail()
-            return
+            return False
         spec, _score, hyp_id, size = best
         with self.ctx.ledger.tx() as c:
             c.execute("UPDATE hypotheses SET adopted=1 WHERE id=?", (hyp_id,))
@@ -273,6 +291,7 @@ class Agent:
                        "ref_equity": eq, "size": size, "idle_days": 0}
         self.trigger = None
         self.think_countdown = max(spec.next_review_in_steps, g.min_review_interval)
+        return True
 
     # ---------------------------------------------------------------- survival
     def survival_tier(self, prices) -> str:
@@ -353,35 +372,10 @@ class Agent:
             self.active["idle_days"] = 0 if held else self.active.get("idle_days", 0) + 1
 
     # ----------------------------------------------------------- reproduction
-    def design_child(self, t: int, prices, child_budget: float) -> G.Genome | None:
-        g = self.genome
-        cfg = self.ctx.cfg
-        genome = g.to_dict() | {"universe": [self._sym(s) for s in g.universe]}
-        universe = [self._sym(s) for s in cfg.universe]
-        user = prompts.dumps({
-            "your_genome": genome,
-            "your_record": {"equity_usd": round(self.equity(prices), 4), "endowment_usd": round(usd(self.endowment), 4),
-                            "api_spent_usd": round(self.api_spent(), 4), "days_alive": self.steps_alive,
-                            "children_so_far": self.children, "recent_hypotheses": self._memory()},
-            "child_budget_usd": round(child_budget, 4),
-            "allowed_models": list(cfg.allowed_models),
-            "universe": universe,
-            "field_limits": prompts.genome_field_guide(cfg.allowed_models, universe, G.BOUNDS),
-        })
-        try:
-            out = self.ctx.gateway.call_json(payer=self.account, purpose="design_child", model=g.model,
-                                             system=prompts.CHILD_SYSTEM, user=user, schema=prompts.CHILD_SCHEMA,
-                                             max_tokens=min(g.max_tokens, 6000), effort=g.effort)
-        except SpendCapReached as e:
-            self.ctx.cap_hit(e)
-            return None
-        except InsufficientFunds:
-            return None
-        if not out or not isinstance(out.get("child"), dict):
-            return None
-        unalias = {v: k for k, v in (self.ctx.alias or {}).items()}
-        proposal = out["child"]
-        if isinstance(proposal.get("universe"), list):
-            proposal = proposal | {"universe": [unalias.get(s, s) for s in proposal["universe"]]}
-        child = G.from_dict(proposal, cfg, fallback=g)
-        return G.mutate(child, cfg, self.ctx.rng, rate=0.1)
+    def enhance(self, t: int) -> list[dict]:
+        """Two children of the current, profitable idea, built from an analysis of its own trades:
+        one that loosens what capped its winners, one that filters what caused its losses."""
+        base = self.active["spec"]
+        close = self.ctx.market.history(base["symbol"], t, self.genome.lookback_bars)
+        cost = self.ctx.broker.cost_rate
+        return [seeds.aggressive(base, close, cost), seeds.defensive(base, close, cost)]

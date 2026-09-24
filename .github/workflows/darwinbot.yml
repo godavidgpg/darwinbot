@@ -2,7 +2,7 @@ name: darwinbot daily
 
 on:
   schedule:
-    - cron: "30 22 * * 1-5"   # 22:30 UTC Mon-Fri (07:30 KST), after the US market close
+    - cron: "30 0 * * *"      # 00:30 UTC daily (09:30 KST), after the 00:00 UTC crypto daily close
   workflow_dispatch: {}
 
 # Never run two copies at once: both would write the same ledger.

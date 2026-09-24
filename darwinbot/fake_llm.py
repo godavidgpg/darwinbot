@@ -55,8 +55,6 @@ def generate(purpose: str, prompt: str, rng: random.Random) -> dict:
     if purpose == "hypothesis":
         m = re.search(r'"candidates_requested":(\d+)', prompt)
         return {"candidates": [_candidate(prompt, rng) for _ in range(int(m.group(1)) if m else 1)]}
-    if purpose == "design_child":
-        return {"design_rationale": "fake child", "child": _genome(rng, prompt)}
     if purpose == "allocate":
         m = re.search(r'"feasible_n":\[(\d+),(\d+)\]', prompt)
         lo, hi = (int(m.group(1)), int(m.group(2))) if m else (1, 3)

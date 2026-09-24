@@ -19,6 +19,7 @@ class Result:
     exposure: np.ndarray       # exposure held from bar t to t+1
     returns: np.ndarray        # strategy return realized on bar t
     n_trades: int
+    trades: list               # (entry bar, exit bar, return after costs, exit reason)
 
 
 @dataclass
@@ -44,21 +45,23 @@ def run(spec: StrategySpec, close: np.ndarray, cost_rate: float) -> Result:
     expo = np.zeros(n)
     rets = np.zeros(n)
     st = PositionState()
-    trades = 0
+    trades = []
+    opened = 0
     prev = 0.0
     for t in range(n - 1):
-        target, _ = decide(spec, bool(entry[t]), bool(exit_[t]), float(close[t]), st)
+        target, why = decide(spec, bool(entry[t]), bool(exit_[t]), float(close[t]), st)
         if target > 0 and not st.in_position:
             st = PositionState(True, float(close[t]), 0)
-            trades += 1
+            opened = t
         elif target == 0 and st.in_position:
+            trades.append((opened, t, float(close[t] / st.entry_price - 1 - 2 * cost_rate), why))
             st = PositionState()
         if st.in_position:
             st.bars_held += 1
         expo[t] = target
         rets[t + 1] = target * (close[t + 1] / close[t] - 1) - abs(target - prev) * cost_rate
         prev = target
-    return Result(expo, rets, trades)
+    return Result(expo, rets, len(trades) + st.in_position, trades)
 
 
 def sharpe(r: np.ndarray) -> float:
