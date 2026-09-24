@@ -55,6 +55,17 @@ def main(argv=None) -> int:
     wp.add_argument("--parallel", type=int, default=2)
     wp.add_argument("--tag", default=None, help="name for the window databases (default: fake/real)")
     wp.add_argument("--fake", action="store_true")
+    for name, hlp in (("upbit-check", "verify Upbit keys, permissions and IP allow-list with a test order"),
+                      ("upbit-sync", "trade the Upbit account toward the paper book (test orders unless --live)"),
+                      ("arm-live", "allow real Upbit orders up to a KRW capital cap (typed confirmation)"),
+                      ("disarm-live", "forbid real Upbit orders again")):
+        up = sub.add_parser(name, help=hlp)
+        up.add_argument("--db", help="override db_path")
+        if name == "upbit-sync":
+            up.add_argument("--live", action="store_true", help="send real orders (requires arm-live)")
+        if name == "arm-live":
+            up.add_argument("--capital-krw", type=int, required=True)
+            up.add_argument("--confirm", required=True)
     sub.add_parser("stop", help="engage the kill switch (creates ./STOP)")
     sub.add_parser("resume", help="remove the kill switch")
     tp = sub.add_parser("topup", help="deliberately add budget (requires typed confirmation)")
@@ -111,6 +122,9 @@ def main(argv=None) -> int:
                         port=args.port, open_browser=not args.no_browser)
         return 0
 
+    if args.cmd in ("upbit-check", "upbit-sync", "arm-live", "disarm-live"):
+        return _upbit(args, cfg)
+
     if args.cmd == "snapshot":
         from . import dashboard
         if not Path(cfg.db_path).exists():
@@ -138,6 +152,40 @@ def main(argv=None) -> int:
             print("ledger OK" if not problems else "PROBLEMS:\n  " + "\n  ".join(problems))
             print(f"API committed ${usd(led.api_committed()):.6f} of cap ${usd(hard):.6f}")
             return 1 if problems else 0
+        return 0
+    finally:
+        led.close()
+
+
+def _upbit(args, cfg: C.Config) -> int:
+    from . import upbit
+    client = upbit.Upbit(safety._read_key("UPBIT_ACCESS_KEY"), safety._read_key("UPBIT_SECRET_KEY"))
+    if args.cmd == "upbit-check":
+        listed = client.krw_markets()
+        coins = [f"KRW-{s.split('-')[0]}" for s in cfg.universe]
+        print("listed on Upbit KRW:", {m: m in listed for m in coins})
+        if not client.access:
+            print("no UPBIT_ACCESS_KEY / UPBIT_SECRET_KEY in .env: public checks only")
+            return 0
+        bal = client.balances()
+        print("balances:", {k: v for k, v in bal.items() if v})
+        out = client.order("KRW-BTC", "bid", krw=upbit.MIN_ORDER_KRW, test=True)
+        print(f"test order OK (not executed): {out.get('side')} {out.get('market')} state={out.get('state')}")
+        return 0
+    led = Ledger(cfg.db_path)
+    try:
+        if args.cmd == "arm-live":
+            expected = f"I ACCEPT REAL LOSSES UP TO {args.capital_krw} KRW"
+            if args.confirm != expected:
+                print(f'refused. To proceed pass exactly: --confirm "{expected}"')
+                return 2
+            led.set_meta("live_capital_krw", args.capital_krw)
+            print(f"real Upbit orders armed; the bot will never deploy more than {args.capital_krw:,} KRW")
+        elif args.cmd == "disarm-live":
+            led.set_meta("live_capital_krw", 0)
+            print("real Upbit orders disarmed")
+        else:
+            upbit.sync(led, client, cfg.universe, live=args.live)
         return 0
     finally:
         led.close()

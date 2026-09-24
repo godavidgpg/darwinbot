@@ -1,5 +1,5 @@
 # Cloud paper trading (GitHub Actions, daily after the 00:00 UTC crypto close).
-# Crypto survival test: $30 = 3 agents x $10, free seed rules, profits split into an aggressive
+# Crypto survival test: $90 = 3 agents x $30, free seed rules, profits split into an aggressive
 # and a defensive child by fixed rules. No LLM calls at all.
 # darwinbot configuration. Copy to config.yaml (python -m darwinbot init).
 # Money limits are frozen into the ledger database the first time you run.
@@ -10,7 +10,7 @@
 # total_budget_usd = everything the agents own: the part that pays Claude
 # (api_hard_cap_usd, keep that much as prepaid Anthropic credit) plus the part
 # that trades (the rest). Example: 150 total = 20 for thinking + 130 for trading.
-total_budget_usd: 30.0
+total_budget_usd: 90.0
 api_hard_cap_usd: 1.0
 api_daily_cap_usd: 1.0
 min_agent_endowment_usd: 4.0
@@ -37,7 +37,7 @@ min_trading_capital_usd: 1.0
 # ---- market -----------------------------------------------------------------
 mode: live-paper                # one step per new daily bar
 data_source: yfinance
-universe: [BTC-USD, ETH-USD, SOL-USD, BNB-USD, XRP-USD, ADA-USD, DOGE-USD, AVAX-USD, LINK-USD, LTC-USD]
+universe: [BTC-USD, ETH-USD, SOL-USD, XRP-USD, ADA-USD, DOGE-USD, AVAX-USD, LINK-USD]   # all listed on the Upbit KRW market
 history_years: 3
 warmup_bars: 300              # history agents see before the first decision
 replay_steps: 1000

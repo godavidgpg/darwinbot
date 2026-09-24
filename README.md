@@ -81,7 +81,7 @@ python -m darwinbot --config backtests/survival_aggressive.yaml windows
    - 실비가 예약을 넘으면 킬 스위치가 켜집니다.
    - 허용된 모델만 쓰고, 도구는 쓰지 않습니다.
 4. **행동 제한:** LLM은 코드를 만들거나 실행할 수 없고, 화이트리스트 지표로 된 JSON만 냅니다. 모든 수치는 범위 안으로 강제됩니다. 돈은 이동만 할 뿐 생성되지 않으며, 개체 수와 세대 수에 상한이 있습니다.
-5. **거래:** 페이퍼 트레이딩만 구현돼 있습니다. `safety.enable_live_trading()`은 일부러 에러를 냅니다.
+5. **거래:** 기본은 페이퍼입니다. 업비트 실주문은 `arm-live`(확인 문구와 원화 한도 고정)와 `upbit-sync --live`가 둘 다 있어야 나갑니다(아래 업비트 절).
 
 ## 컴퓨터가 꺼져 있어도 돌리기 (GitHub Actions)
 
@@ -94,13 +94,35 @@ python -m darwinbot --config backtests/survival_aggressive.yaml windows
 
 결과는 실행마다 `dashboard` 아티팩트의 `snapshot.html`로 봅니다. 멈추려면 `STOP` 파일을 커밋하거나 워크플로를 Disable 하세요.
 
-## 실거래로 가려면
+## 업비트 실거래 (`upbit.py`)
 
-일부러 구현하지 않았습니다. 코인 지갑은 필요 없습니다.
-- **ETF:** 소수점 매매가 되는 증권사 API가 필요합니다(예: Alpaca, 한국투자증권 Open API).
-- **코인:** 거래소 API 키가 필요합니다(예: 업비트, 바이낸스). 키에는 거래 권한만 주고 출금 권한은 끄세요.
+에이전트들의 페이퍼 장부가 원본이고, 업비트 계좌는 그 장부의 코인 비중을 따라가도록 맞춥니다(거울 방식). 기본은 **테스트 주문**입니다. 업비트가 실제와 똑같이 검증하지만 주문은 나가지 않습니다.
 
-권장 순서는 페이퍼 30일 이상 관찰 → `broker.py`의 `PaperBroker` 인터페이스로 어댑터 작성·리뷰 → 소액부터 단계적으로 늘리기입니다.
+1. **업비트 API 키 발급:** 권한은 `자산조회`, `주문조회`, `주문하기`만 켜세요. **`출금하기`는 절대 켜지 마세요.** 허용 IP에는 봇을 돌릴 PC의 고정 IP를 등록합니다. GitHub Actions는 IP가 바뀌어서 실주문에 쓸 수 없습니다.
+2. `.env`에 키를 넣습니다: `UPBIT_ACCESS_KEY=...`, `UPBIT_SECRET_KEY=...`
+3. 키가 제대로 됐는지 확인합니다(테스트 주문만 나감):
+   ```powershell
+   python -m darwinbot --config deploy/live.yaml upbit-check
+   ```
+4. 매일 한국시간 09:30 이후에 실행합니다(모의):
+   ```powershell
+   python -m darwinbot --config deploy/live.yaml run
+   python -m darwinbot --config deploy/live.yaml upbit-sync
+   ```
+5. 실주문으로 전환합니다. 운용 한도(원화)를 원장에 고정한 뒤 `--live`를 붙입니다.
+   ```powershell
+   python -m darwinbot --config deploy/live.yaml arm-live --capital-krw 125000 --confirm "I ACCEPT REAL LOSSES UP TO 125000 KRW"
+   python -m darwinbot --config deploy/live.yaml upbit-sync --live
+   ```
+   `disarm-live`로 언제든 실주문을 잠글 수 있고, `STOP` 파일은 주문 직전마다 확인합니다.
+
+**안전장치:**
+- 봇이 직접 산 수량만 팝니다. 계좌에 원래 있던 코인은 건드리지 않습니다.
+- 운용 한도를 넘어 사지 않습니다.
+- 5,000원 미만 주문은 건너뜁니다.
+- 모든 주문은 원장(`live_orders`)에 기록됩니다.
+
+**알아 둘 차이:** 신호는 Yahoo 달러 일봉 종가 기준이고, 실제 체결은 실행 시점의 업비트 원화 시세입니다. 그 사이의 가격 차이와 김치 프리미엄만큼 페이퍼와 실계좌 성과가 벌어질 수 있습니다.
 
 ## 파일
 

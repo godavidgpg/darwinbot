@@ -240,6 +240,88 @@ class TestGemini(Base):
         self.assertNotIn("AIzaSy", led2.q("SELECT note FROM api_calls")[0]["note"])
 
 
+class TestUpbit(Base):
+    """A fake Upbit: records every call so the tests can prove what would reach the real exchange."""
+
+    def fake(self, krw=200_000.0, btc=0.5):
+        from darwinbot import upbit
+        self.calls = []
+        prices = {"KRW-BTC": 100_000_000.0, "KRW-ETH": 4_000_000.0}
+
+        def h(req):
+            path = req.url.path.removeprefix("/v1")
+            self.calls.append((req.method, path, req.headers.get("authorization", "")))
+            if path == "/market/all":
+                return httpx.Response(200, json=[{"market": m} for m in prices])
+            if path == "/ticker":
+                return httpx.Response(200, json=[{"market": m, "trade_price": p} for m, p in prices.items()])
+            if path == "/accounts":
+                return httpx.Response(200, json=[{"currency": "KRW", "balance": str(krw)},
+                                                 {"currency": "BTC", "balance": str(btc)}])
+            if path in ("/orders", "/orders/test"):
+                return httpx.Response(201, json={"uuid": "u1", "state": "wait"})
+            if path == "/order":
+                return httpx.Response(200, json={"uuid": "u1", "state": "done", "executed_volume": "0.0004"})
+            return httpx.Response(404)
+        return upbit.Upbit("ak", "sk", transport=httpx.MockTransport(h))
+
+    def book(self, weight_btc):
+        led = self.ledger()
+        with led.tx() as c:
+            c.execute("INSERT INTO agents(id,generation,genome,status,endowment,basis) VALUES('a1',0,'{}','alive',1,1)")
+            c.execute("INSERT INTO positions VALUES('a1','BTC-USD',?,1.0,0)", (weight_btc * 100,))
+            c.execute("INSERT INTO snapshots VALUES('d','a1',100,0)")
+            c.execute("INSERT INTO prices VALUES('d','BTC-USD',1.0)")
+        led.set_progress("last_date", "d")
+        return led
+
+    def test_jwt_matches_upbit_spec(self):
+        import base64
+        import hashlib
+        import hmac
+        from darwinbot import upbit
+        tok = upbit.jwt_token("ak", "sk", "market=KRW-BTC&side=bid")
+        head, body, sig = tok.split(".")
+        pad = lambda s: s + "=" * (-len(s) % 4)  # noqa: E731
+        self.assertEqual(json.loads(base64.urlsafe_b64decode(pad(head)))["alg"], "HS512")
+        payload = json.loads(base64.urlsafe_b64decode(pad(body)))
+        self.assertEqual(payload["query_hash"], hashlib.sha512(b"market=KRW-BTC&side=bid").hexdigest())
+        good = hmac.new(b"sk", f"{head}.{body}".encode(), hashlib.sha512).digest()
+        self.assertEqual(base64.urlsafe_b64decode(pad(sig)), good)
+
+    def test_plan_respects_minimum_capital_and_own_coins(self):
+        from darwinbot import upbit
+        p = {"KRW-BTC": 100_000_000.0, "KRW-ETH": 4_000_000.0}
+        # nothing bought by the bot yet: a big BTC balance that is not the bot's is never sold
+        orders = upbit.plan({"KRW-BTC": 0.0}, {"KRW-BTC": 0.0}, 200_000, p, 100_000)
+        self.assertEqual(orders, [])
+        orders = upbit.plan({"KRW-BTC": 0.9, "KRW-ETH": 0.02}, {}, 200_000, p, 100_000)
+        self.assertEqual([(m, s) for m, s, _ in orders], [("KRW-BTC", "bid")])     # ETH 2,000 KRW < minimum
+        self.assertLessEqual(sum(v for _, _, v in orders), 100_000)
+        sells = upbit.plan({}, {"KRW-BTC": 0.0008}, 0, p, 100_000)
+        self.assertEqual(sells, [("KRW-BTC", "ask", 80_000.0)])
+
+    def test_dry_run_never_reaches_real_orders_and_live_needs_arming(self):
+        from darwinbot import upbit
+        client, led = self.fake(), self.book(0.5)
+        upbit.sync(led, client, ["BTC-USD", "ETH-USD"], live=False, log=lambda *_: None)
+        self.assertIn(("POST", "/orders/test"), [(m, p) for m, p, _ in self.calls])
+        self.assertNotIn(("POST", "/orders"), [(m, p) for m, p, _ in self.calls])
+        self.assertTrue(all(a.startswith("Bearer ") for m, p, a in self.calls if p in ("/accounts", "/orders/test")))
+        with self.assertRaises(safety.Halt):
+            upbit.sync(led, client, ["BTC-USD", "ETH-USD"], live=True, log=lambda *_: None)
+
+    def test_armed_live_order_is_capped_and_recorded(self):
+        from darwinbot import upbit
+        client, led = self.fake(), self.book(1.0)
+        led.set_meta("live_capital_krw", 50_000)
+        upbit.sync(led, client, ["BTC-USD", "ETH-USD"], live=True, log=lambda *_: None)
+        row = led.q("SELECT * FROM live_orders")[0]
+        self.assertEqual((row["side"], row["test"]), ("bid", 0))
+        self.assertLessEqual(row["krw"], 50_000)
+        self.assertAlmostEqual(led.q("SELECT qty FROM live_holdings")[0]["qty"], 0.0004)
+
+
 class TestDSL(unittest.TestCase):
     def test_rejects_symbols_outside_universe_and_unknown_features(self):
         base = {"symbol": "SPY", "entry_conditions": [{"left_kind": "close", "left_window": 1, "op": "gt",

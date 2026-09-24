@@ -57,12 +57,3 @@ _KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{20,}")
 
 def redact(text: str) -> str:
     return _KEY_RE.sub("***REDACTED***", str(text))
-
-
-def enable_live_trading(*_args, **_kwargs):
-    """Deliberately not implemented.
-
-    This system only trades on paper. Wiring a real broker must be a
-    conscious code change reviewed by a human, not a config flag.
-    """
-    raise NotImplementedError("live trading is intentionally not available; see README 'Going live'")
