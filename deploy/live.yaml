@@ -1,0 +1,53 @@
+# Cloud (GitHub Actions) paper-trading config: runs once per weekday after the US close.
+# The ledger is persisted on the "state" branch; its money limits are frozen on the first run.
+
+# ---- money --------------------------------------------------------------
+# total_budget_usd = everything the agents own: the part that pays Claude
+# (api_hard_cap_usd, keep that much as prepaid Anthropic credit) plus the part
+# that trades (the rest). Example: 150 total = 20 for thinking + 130 for trading.
+total_budget_usd: 100.0
+api_hard_cap_usd: 5.0
+api_daily_cap_usd: 1.0
+min_agent_endowment_usd: 10.0 # smallest wallet an agent can be born with
+treasury_reserve_pct: 0.10    # held back to fund immigrants if the population collapses
+
+# ---- models (the genome may evolve between these) -------------------------
+allowed_models: [gemini-3.1-flash-lite, gemini-3.5-flash-lite]   # switch to Claude models + ANTHROPIC_API_KEY secret if preferred
+default_model: gemini-3.1-flash-lite
+max_tokens_cap: 12000         # hard cap per request (bounds the worst-case cost)
+candidates_per_thought: 4     # hypotheses per call; all backtested locally for free
+llm_timeout_s: 180
+max_calls_per_minute: 8
+max_parallel_llm: 1
+use_llm_allocator: true       # false = deterministic founder count, no allocator API call
+
+# ---- population -----------------------------------------------------------
+max_population: 8
+max_initial_agents: 6
+max_depth: 5                  # generations of descendants
+min_population: 3             # refill from the treasury below this
+runway_thinks: 12             # thoughts a founder must be able to afford
+min_trading_capital_usd: 1.0
+
+# ---- market -----------------------------------------------------------------
+mode: live-paper                # one step per new daily bar
+data_source: yfinance
+universe: [SPY, QQQ, IWM, TLT, GLD, XLE, XLF, XLK]
+history_years: 3
+warmup_bars: 300              # history agents see before the first decision
+replay_steps: 250             # bars to walk through in replay mode
+fee_bps: 1.0
+slippage_bps: 2.0
+max_position_pct: 1.0         # no leverage, ever
+
+# ---- misc -------------------------------------------------------------------
+db_path: data/live.db
+seed: 7
+log_every: 10
+
+# ---- survival (Automaton-style): trade the best idea now, adapt or die ------------
+idle_cash_tax_annual: 0.25    # idle cash pays 25%/yr to the treasury: sitting still slowly kills
+death_equity_fraction: 0.5    # die when the wallet falls below half of what it started with
+revise_drawdown: 0.08         # wake up and rethink after an 8% loss since the last review
+stale_days: 15                # ...or after 15 trading days without a position
+selection_every: 21           # monthly: best performer breeds from the treasury, worst loser is culled

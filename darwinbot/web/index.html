@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>darwinbot 관제실</title>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6a64; --line:#e4e2da;
+  --alive:#1f8a5b; --alive-bg:#e3f3ea; --dead:#b4452f; --dead-bg:#f8e6e1;
+  --accent:#2f5bd3; --warn:#b7791f; --warn-bg:#fbf0dc; --chart:#2f5bd3; --chart-fill:rgba(47,91,211,.10);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#121311; --panel:#1b1c1a; --ink:#ecebe6; --muted:#9a9990; --line:#2c2d2a;
+    --alive:#4cc38a; --alive-bg:#16302a; --dead:#e5735c; --dead-bg:#3a1d17;
+    --accent:#7c9cff; --warn:#e3b04b; --warn-bg:#3a2e14; --chart:#7c9cff; --chart-fill:rgba(124,156,255,.12);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px}
+h1{font-size:22px;margin:0;letter-spacing:-.02em}
+h1 small{font-size:13px;color:var(--muted);font-weight:400;margin-left:8px}
+h2{font-size:15px;margin:0 0 12px;letter-spacing:-.01em}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+.pill.bad{background:var(--dead-bg);color:var(--dead);border-color:transparent;font-weight:600}
+.pill.ok{background:var(--alive-bg);color:var(--alive);border-color:transparent}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .label{font-size:12px;color:var(--muted)}
+.kpi .value{font-size:24px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi .sub{font-size:12px;color:var(--muted);margin-top:2px}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent)}
+.bar.hot>i{background:var(--dead)}
+section{margin-top:16px}
+.chart svg{width:100%;height:180px;display:block}
+.axis{font-size:11px;fill:var(--muted);font-family:var(--mono)}
+.tabs{display:flex;gap:4px;margin-bottom:12px}
+.tabs button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.agent{display:flex;flex-direction:column;gap:10px}
+.agent.dead{opacity:.72}
+.ahead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.aid{font-family:var(--mono);font-weight:700;font-size:15px}
+.meta{font-size:12px;color:var(--muted)}
+.badge{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.badge.alive{background:var(--alive-bg);color:var(--alive)}
+.badge.dead{background:var(--dead-bg);color:var(--dead)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.nums div{background:var(--bg);border-radius:8px;padding:6px 8px}
+.nums b{display:block;font-size:14px;font-variant-numeric:tabular-nums}
+.nums span{font-size:11px;color:var(--muted)}
+.up{color:var(--alive)} .down{color:var(--dead)}
+.strat{border-left:3px solid var(--accent);padding:6px 10px;background:var(--bg);border-radius:0 8px 8px 0}
+.strat .h{font-weight:600}
+.rule{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:4px;word-break:break-word}
+.none{font-size:13px;color:var(--muted);font-style:italic}
+.death{background:var(--dead-bg);color:var(--dead);border-radius:8px;padding:6px 10px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+td.nw{white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+td.n{font-variant-numeric:tabular-nums;text-align:right;font-family:var(--mono);font-size:12px}
+.scroll{overflow-x:auto}
+.spark{width:100%;height:36px;display:block}
+.tree{font-family:var(--mono);font-size:13px;white-space:pre;line-height:1.7;overflow-x:auto}
+.tree .alive{color:var(--alive)} .tree .dead{color:var(--dead)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:900px){.two{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+.tag{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--alive-bg);color:var(--alive);border-color:transparent}
+.ev{display:flex;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+.ev .d{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:84px}
+.err{background:var(--warn-bg);color:var(--warn);padding:10px 14px;border-radius:10px;margin-bottom:12px}
+details summary{cursor:pointer;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>darwinbot 관제실<small>생존을 위해 트레이딩하는 에이전트들</small></h1>
+    <div class="pills" id="pills"></div>
+  </header>
+  <div id="err" class="err" hidden></div>
+  <div class="kpis" id="kpis"></div>
+
+  <section class="card chart">
+    <h2>전체 자산 추이 (에이전트 + 금고)</h2>
+    <div id="chart"></div>
+  </section>
+
+  <section>
+    <div class="tabs" id="tabs">
+      <button data-f="alive" class="on">생존</button>
+      <button data-f="dead">사망</button>
+      <button data-f="all">전체</button>
+    </div>
+    <div class="grid" id="agents"></div>
+  </section>
+
+  <section class="card">
+    <h2>관리부 현황 · 전체 포트폴리오 구성</h2>
+    <div class="two" id="portfolio"></div>
+  </section>
+
+  <section class="two">
+    <div class="card"><h2>가계도</h2><div class="tree" id="tree"></div></div>
+    <div class="card"><h2>최근 사건</h2><div id="events"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>최근 가설 (채택 · 기각)</h2>
+    <div class="scroll"><table id="hyps"></table></div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd = (v, d = 2) => v == null ? "-" : "$" + Number(v).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = (v) => v == null ? "-" : (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+const cls = (v) => v == null ? "" : v >= 0 ? "up" : "down";
+const STYLE = {momentum:"모멘텀", mean_reversion:"평균회귀", breakout:"돌파", volatility:"변동성", trend_following:"추세추종", contrarian:"역추세"};
+const MODEL = {"claude-opus-5":"Opus 5", "claude-sonnet-5":"Sonnet 5", "claude-haiku-4-5":"Haiku 4.5"};
+const EVENT = {birth:"탄생", death:"사망", api_cap_reached:"API 한도 도달", cannot_afford_thought:"생각할 돈 부족", halt:"긴급 정지", extinction:"멸종"};
+let filter = "alive", state = null;
+
+$("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  filter = b.dataset.f;
+  for (const x of $("tabs").children) x.classList.toggle("on", x === b);
+  renderAgents();
+});
+
+function lineChart(series, w = 1000, h = 180) {
+  if (series.length < 2) return '<div class="none">데이터가 아직 부족합니다</div>';
+  const ys = series.map(p => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.1 || 1;
+  const y0 = lo - pad, y1 = hi + pad, L = 56, R = 8, T = 10, B = 22;
+  const X = i => L + (w - L - R) * i / (series.length - 1), Y = v => T + (h - T - B) * (1 - (v - y0) / (y1 - y0));
+  const pts = series.map((p, i) => `${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
+  const area = `${X(0)},${h - B} ${pts} ${X(series.length - 1)},${h - B}`;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <polygon points="${area}" fill="var(--chart-fill)"/>
+    <polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <text class="axis" x="4" y="${Y(hi) + 4}">${esc(usd(hi, 0))}</text>
+    <text class="axis" x="4" y="${Y(lo) + 4}">${esc(usd(lo, 0))}</text>
+    <text class="axis" x="${L}" y="${h - 4}">${esc(series[0][0])}</text>
+    <text class="axis" x="${w - R}" y="${h - 4}" text-anchor="end">${esc(series[series.length - 1][0])}</text>
+  </svg>`;
+}
+
+function spark(series, endowment) {
+  if (series.length < 2) return "";
+  const w = 300, h = 36, ys = series.map(p => p[1]).concat([endowment]);
+  const lo = Math.min(...ys), hi = Math.max(...ys) || 1, span = hi - lo || 1;
+  const X = i => w * i / (series.length - 1), Y = v => 3 + (h - 6) * (1 - (v - lo) / span);
+  const pts = series.map((p, i) => `${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
+  const last = series[series.length - 1][1];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <line x1="0" x2="${w}" y1="${Y(endowment)}" y2="${Y(endowment)}" stroke="var(--line)" stroke-dasharray="3 3"/>
+    <polyline points="${pts}" fill="none" stroke="${last >= endowment ? "var(--alive)" : "var(--dead)"}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
+function renderTop(s) {
+  const total = s.agents_equity + s.treasury;
+  const used = s.api_spent + s.api_in_flight, capPct = s.api_hard_cap ? used / s.api_hard_cap : 0;
+  const coins = s.symbols.filter(x => x.endsWith("-USD")), stocks = s.symbols.filter(x => !x.endsWith("-USD"));
+  const market = [stocks.length && `미국 상장 ETF ${stocks.length}종`, coins.length && `코인 ${coins.map(c => c.replace("-USD", "")).join("·")}`]
+    .filter(Boolean).join(" + ");
+  $("pills").innerHTML = [
+    `<span class="pill" title="${esc(s.symbols.join(", "))}">대상: ${esc(market || "-")} · 시세 Yahoo Finance 일봉 · 체결 가상(페이퍼, 거래소 미연결)</span>`,
+    `<span class="pill">${s.mode === "replay" ? "리플레이" : "라이브 페이퍼"}</span>`,
+    `<span class="pill">마지막 봉 ${esc(s.last_date || "-")}</span>`,
+    s.kill_switch ? `<span class="pill bad">킬 스위치 ON</span>` : `<span class="pill ok">가동 가능</span>`,
+    `<span class="pill" id="tick">방금 갱신</span>`,
+  ].join("");
+  $("kpis").innerHTML = `
+    <div class="card kpi"><div class="label">전체 자산 (에이전트 + 금고)</div>
+      <div class="value">${usd(total)}</div><div class="sub">시작 예산 ${usd(s.budget)} · <span class="${cls(total - s.budget)}">${pct((total - s.budget) / s.budget)}</span></div></div>
+    <div class="card kpi"><div class="label">개체 수</div>
+      <div class="value"><span class="up">${s.alive}</span> <span style="font-size:15px;color:var(--muted)">생존</span> · <span class="down">${s.dead}</span> <span style="font-size:15px;color:var(--muted)">사망</span></div>
+      <div class="sub">에이전트 자산 합계 ${usd(s.agents_equity)}</div></div>
+    <div class="card kpi"><div class="label">LLM API 지출 / 하드캡</div>
+      <div class="value">${usd(s.api_spent, 3)}</div><div class="sub">한도 ${usd(s.api_hard_cap)} · 남은 여유 ${usd(s.api_hard_cap - used)}</div>
+      <div class="bar ${capPct > .8 ? "hot" : ""}"><i style="width:${Math.min(100, capPct * 100).toFixed(1)}%"></i></div></div>
+    <div class="card kpi"><div class="label">금고 (유산 · 예비금)</div>
+      <div class="value">${usd(s.treasury)}</div><div class="sub">누적 거래 수수료 ${usd(s.fees, 3)}</div></div>
+    ${benchCard(s.benchmark)}`;
+  $("chart").innerHTML = lineChart(s.total_history);
+}
+
+function benchCard(b) {
+  if (!b) return "";
+  const spy = b.benchmarks["SPY buy & hold"], ew = b.benchmarks["equal-weight universe"];
+  const beat = spy == null ? null : b.system_return - spy;
+  return `<div class="card kpi"><div class="label">같은 기간 단순 보유와 비교 (API 비용 차감 후)</div>
+    <div class="value"><span class="${cls(b.system_return)}">${pct(b.system_return)}</span>
+      <span style="font-size:14px;color:var(--muted)">vs SPY ${pct(spy)}</span></div>
+    <div class="sub">${beat == null ? "" : `<span class="${cls(beat)}">${beat >= 0 ? "초과" : "미달"} ${pct(Math.abs(beat)).replace("+", "")}p</span> · `}균등보유 ${pct(ew)} · 최대낙폭 ${pct(b.system_max_dd)} · ${b.bars}일</div></div>`;
+}
+
+function agentCard(a) {
+  const ret = a.status === "alive" && a.endowment ? a.equity / a.endowment - 1 : null;
+  const posRows = a.positions.map(p => `<tr><td><b>${esc(p.symbol)}</b></td><td class="n">${p.qty.toFixed(4)}</td>
+      <td class="n">${usd(p.avg_price)}</td><td class="n">${usd(p.price)}</td><td class="n">${usd(p.value)}</td>
+      <td class="n ${cls(p.pnl_pct)}">${pct(p.pnl_pct)}</td></tr>`).join("");
+  const strat = a.strategy ? `<div class="strat">
+      <div class="h">${esc(a.strategy.hypothesis) || "(가설 문구 없음)"}</div>
+      <div class="rule">${esc(a.strategy.rule)}</div>
+      ${a.strategy.rationale ? `<details><summary>근거 보기</summary><div style="font-size:13px;margin-top:4px">${esc(a.strategy.rationale)}</div></details>` : ""}
+      <div class="meta" style="margin-top:4px">${esc(a.strategy.adopted_on || "")} 채택</div></div>`
+    : `<div class="none">채택된 전략 없음 · 현금 대기 중</div>`;
+  return `<div class="card agent ${a.status}">
+    <div class="ahead">
+      <div><span class="aid">${esc(a.id)}</span>
+        <div class="meta">${esc(MODEL[a.model] || a.model)} · effort ${esc(a.effort)} · ${esc(STYLE[a.style] || a.style)} · ${a.generation}세대${a.parent ? " · 부모 " + esc(a.parent) : ""}</div></div>
+      <span class="badge ${a.status}">${a.status === "alive" ? "생존" : "사망"}</span>
+    </div>
+    ${a.status === "dead" ? `<div class="death">${esc(a.died)} 사망 · ${esc(a.death_reason)}</div>` : ""}
+    <div class="nums">
+      <div><b class="${cls(ret)}">${a.status === "alive" ? usd(a.equity) : "-"}</b><span>자산 ${pct(ret)}</span></div>
+      <div><b>${usd(a.endowment)}</b><span>시작 자금</span></div>
+      <div><b>${usd(a.api_spent, 3)}</b><span>생각 비용 ${a.api_calls}회</span></div>
+      <div><b>${a.hypotheses_adopted}/${a.hypotheses_tried}</b><span>가설 채택</span></div>
+    </div>
+    ${spark(a.history, a.endowment)}
+    ${a.status === "alive" ? strat : ""}
+    ${a.positions.length ? `<div class="scroll"><table><tr><th>보유 종목</th><th>수량</th><th>평단</th><th>현재가</th><th>평가액</th><th>손익</th></tr>${posRows}</table></div>`
+      : a.status === "alive" ? `<div class="meta">보유 종목 없음 · 현금 ${usd(a.cash)}</div>` : ""}
+    <div class="meta">종목 범위 ${a.universe.map(esc).join(", ")} · 위험 성향 ${(a.risk_appetite * 100).toFixed(0)}% · 자식 ${a.children}
+      ${a.status === "alive" ? ` · 다음 생각 ${a.next_think_in}일 후` : ""}</div>
+    ${a.doctrine ? `<details><summary>교리</summary><div style="font-size:13px;margin-top:4px">${esc(a.doctrine)}</div></details>` : ""}
+  </div>`;
+}
+
+function renderAgents() {
+  if (!state) return;
+  const list = state.agents.filter(a => filter === "all" || a.status === filter)
+    .sort((a, b) => (b.status === "alive") - (a.status === "alive") || b.equity - a.equity);
+  $("agents").innerHTML = list.length ? list.map(agentCard).join("") : `<div class="none">해당하는 에이전트가 없습니다</div>`;
+}
+
+function renderPortfolio(p) {
+  const rows = (obj, fmt) => Object.entries(obj).map(([k, v]) => {
+    const w = Math.max(0, Math.min(100, fmt === "pct" ? v * 100 : v / Math.max(1, ...Object.values(obj)) * 100));
+    return `<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0">
+      <span style="min-width:110px">${esc(k)}</span>
+      <div class="bar" style="flex:1;margin:0"><i style="width:${w.toFixed(1)}%"></i></div>
+      <span class="n" style="min-width:52px;text-align:right;font-family:var(--mono);font-size:12px">${fmt === "pct" ? pct(v).replace("+", "") : v}</span></div>`;
+  }).join("");
+  const styles = Object.fromEntries(Object.entries(p.styles).map(([k, v]) => [STYLE[k] || k, v]));
+  $("portfolio").innerHTML = `
+    <div><div class="meta" style="margin-bottom:6px">종목별 비중 (전체 자산 대비) · 현금 ${pct(p.cash_share).replace("+", "")}</div>
+      ${rows(p.exposure, "pct") || '<div class="none">보유 종목 없음</div>'}</div>
+    <div><div class="meta" style="margin-bottom:6px">생존 개체의 전략 스타일 분포 · 중복 전략으로 기각된 가설 ${p.crowded_rejections}건</div>
+      ${rows(styles, "n") || '<div class="none">생존 개체 없음</div>'}</div>`;
+}
+
+function renderTree(agents) {
+  const kids = {};
+  agents.forEach(a => (kids[a.parent || ""] ||= []).push(a));
+  const out = [];
+  const walk = (a, prefix, last) => {
+    out.push(`${prefix}${last ? "└─ " : "├─ "}<span class="${a.status}">${a.status === "alive" ? "●" : "✕"} ${esc(a.id)}</span> ${esc(MODEL[a.model] || a.model)} ${esc(STYLE[a.style] || a.style)}`);
+    const ch = kids[a.id] || [];
+    ch.forEach((c, i) => walk(c, prefix + (last ? "   " : "│  "), i === ch.length - 1));
+  };
+  const roots = kids[""] || [];
+  roots.forEach((r, i) => walk(r, "", i === roots.length - 1));
+  $("tree").innerHTML = out.join("\n") || '<span class="none">아직 에이전트가 없습니다</span>';
+}
+
+function renderEvents(evs) {
+  $("events").innerHTML = evs.slice(0, 25).map(e => {
+    let d = "";
+    if (e.kind === "birth") d = `${esc(e.detail.why)} · ${usd(e.detail.endowment)}${e.detail.parent ? " · 부모 " + esc(e.detail.parent) : ""}`;
+    else if (e.kind === "death") d = esc(e.detail.reason);
+    else d = esc(e.detail.detail || e.detail.reason || "");
+    return `<div class="ev"><span class="d">${esc(e.step || "-")}</span><span><b>${esc(EVENT[e.kind] || e.kind)}</b> ${esc(e.agent || "")} <span class="meta">${d}</span></span></div>`;
+  }).join("") || '<div class="none">사건 없음</div>';
+}
+
+function renderHyps(hs) {
+  $("hyps").innerHTML = `<tr><th>날짜</th><th>에이전트</th><th>결과</th><th>가설 · 규칙</th><th>OOS Sharpe</th><th>p값</th><th>판정</th></tr>` +
+    hs.map(h => `<tr><td class="n nw">${esc(h.step)}</td><td>${esc(h.agent)}</td>
+      <td><span class="tag ${h.adopted ? "ok" : ""}">${h.adopted ? "채택" : "기각"}</span></td>
+      <td><div>${esc(h.hypothesis)}</div><div class="rule">${esc(h.rule || "")}</div></td>
+      <td class="n">${h.sharpe_oos == null ? "-" : h.sharpe_oos.toFixed(2)}</td>
+      <td class="n">${h.pvalue == null ? "-" : h.pvalue.toFixed(3)}</td>
+      <td class="meta">${esc(h.verdict)}</td></tr>`).join("");
+}
+
+let lastOk = 0;
+function renderAll() {
+  renderTop(state); renderAgents(); renderPortfolio(state.portfolio); renderTree(state.agents); renderEvents(state.events); renderHyps(state.hypotheses);
+}
+async function load() {
+  try {
+    const r = await fetch("/api/state", {cache: "no-store"});
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    state = await r.json();
+    renderAll();
+    $("err").hidden = true; lastOk = Date.now();
+  } catch (e) {
+    $("err").hidden = false; $("err").textContent = "데이터를 불러오지 못했습니다: " + e.message;
+  }
+}
+if (window.__STATE__) {
+  state = window.__STATE__;
+  renderAll();
+  $("tick").textContent = `스냅샷 ${state.snapshot_at || ""}`;
+} else {
+  setInterval(() => { const t = $("tick"); if (t && lastOk) t.textContent = `${Math.round((Date.now() - lastOk) / 1000)}초 전 갱신`; }, 1000);
+  load(); setInterval(load, 5000);
+}
+</script>
+</body>
+</html>
